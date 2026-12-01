@@ -90,11 +90,11 @@ def parse_frontmatter(text: str):
                     out.append(issue("error", f'Unclosed quote in "{current}"',
                                      f"The value starts with {q} but does not end with it on the same line.", ln))
                 v = v[1:-1]
-            elif re.search(r": |:$", v) and not v.startswith("["):
+            elif re.search(r": |:$", v) and not v.startswith(("[", "{")):
                 out.append(issue("error", f'Unquoted colon in "{current}"',
                                  "A colon followed by a space breaks YAML, so the whole frontmatter can fail to load. "
                                  f'Wrap the value in double quotes: {current}: "{v[:60]}..."', ln))
-            elif v[:1] in "{&*!%@`":
+            elif v and v[0] in "&*!%@`":
                 out.append(issue("warn", f'"{current}" starts with a special YAML character',
                                  "Wrap the value in double quotes.", ln))
             fields[current] = {"value": v, "line": ln, "block": False}
