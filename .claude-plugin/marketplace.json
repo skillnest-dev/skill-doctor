@@ -1,0 +1,12 @@
+{
+  "name": "skillnest",
+  "description": "Skills from SkillNest (skillnest.dev)",
+  "owner": { "name": "SkillNest", "url": "https://skillnest.dev" },
+  "plugins": [
+    {
+      "name": "skill-doctor",
+      "source": "./",
+      "description": "Finds out why Claude Code skills don't load or don't trigger, and fixes them."
+    }
+  ]
+}
