@@ -187,6 +187,13 @@ def check_skill(skill_md: Path, folder_name: str | None = None) -> dict:
         if re.search(r"\b(I|I'm|I'll|you can|me)\b", desc):
             add(issue("info", "description uses first or second person",
                       "Write in the third person (\"Formats SQL...\"); the text is injected into Claude's system prompt."))
+        # Trigger phrase buried at the end of a long description: it is the part that decides
+        # whether the skill gets picked, and long listings get cut, so it should come early.
+        trig = re.search(r"\buse (?:this |it )?(?:skill )?when\b|\bwhen the user\b|\bwhenever\b|\bif the user\b", desc, re.I)
+        if not wtu and trig and len(desc) > 300 and trig.start() > 250:
+            add(issue("warn", f"Trigger phrase starts at character {trig.start()} of {len(desc)}",
+                      'Move the "Use when ..." part into the first sentence or two. It is what decides whether '
+                      "the skill gets picked, and long listings can be cut before the end.", desc_f["line"]))
         listed = len(desc) + len(wtu)
         if listed > LISTING_LIMIT:
             add(issue("warn", f"Listing text is {listed} characters; Claude Code cuts it at {LISTING_LIMIT}",
