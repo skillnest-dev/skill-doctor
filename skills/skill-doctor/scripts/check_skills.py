@@ -92,8 +92,10 @@ def parse_frontmatter(text: str):
                 v = v[1:-1]
             elif re.search(r": |:$", v) and not v.startswith(("[", "{")):
                 out.append(issue("error", f'Unquoted colon in "{current}"',
-                                 "A colon followed by a space breaks YAML, so the whole frontmatter can fail to load. "
-                                 f'Wrap the value in double quotes: {current}: "{v[:60]}..."', ln))
+                                 "A colon followed by a space breaks YAML, so the whole frontmatter can fail to load "
+                                 "(common in trigger phrases like 'Use when the user asks: ...'). "
+                                 f'Wrap the value in double quotes: {current}: "{v[:60]}..." '
+                                 f"or use a folded block: {current}: > followed by the text on indented lines.", ln))
             elif v and v[0] in "&*!%@`":
                 out.append(issue("warn", f'"{current}" starts with a special YAML character',
                                  "Wrap the value in double quotes.", ln))
@@ -284,8 +286,16 @@ def default_roots() -> list[tuple[str, Path]]:
 
 def scan_root(kind: str, root: Path):
     """Yield (kind, folder, skill_md or None, problem) for every direct child folder."""
-    if (root / "SKILL.md").is_file():  # a single skill folder was given
-        yield kind, root, root / "SKILL.md", None
+    if root.is_dir() and any(f.lower() == "skill.md" for f in (x.name for x in root.iterdir() if x.is_file())):
+        # a single skill folder was given; compare the real name (macOS disks ignore case)
+        real = next(x for x in root.iterdir() if x.is_file() and x.name.lower() == "skill.md")
+        if real.name == "SKILL.md":
+            yield kind, root, real, None
+        else:
+            yield kind, root, real, issue("error", f'File is named "{real.name}", not "SKILL.md"',
+                                          "The name is case-sensitive. It may load on a Mac (case-insensitive disk) "
+                                          "but is skipped on Linux, in CI and for teammates, without an error. "
+                                          f"Rename it with: git mv {real.name} SKILL.md")
         return
     try:
         children = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))
@@ -293,13 +303,18 @@ def scan_root(kind: str, root: Path):
         return
     for d in children:
         exact = d / "SKILL.md"
-        if exact.is_file():
+        # Compare real directory entries: on macOS (case-insensitive APFS) exact.is_file()
+        # is also true for skill.md, which then breaks on Linux or in CI.
+        files = [f for f in d.iterdir() if f.is_file()]
+        if any(f.name == "SKILL.md" for f in files):
             yield kind, d, exact, None
             continue
-        wrong = [f for f in d.iterdir() if f.is_file() and f.name.lower() == "skill.md"]
+        wrong = [f for f in files if f.name.lower() == "skill.md"]
         if wrong:
             yield kind, d, wrong[0], issue("error", f'File is named "{wrong[0].name}", not "SKILL.md"',
-                                           "The name is case-sensitive. Claude Code skips the folder without an error.")
+                                           "The name is case-sensitive. It may load on a Mac (case-insensitive disk) "
+                                           "but is skipped on Linux, in CI and for teammates, without an error. "
+                                           f"Rename it with: git mv {wrong[0].name} SKILL.md")
             continue
         nested = [p for p in d.rglob("SKILL.md") if p.parent != d][:3]
         if nested:
