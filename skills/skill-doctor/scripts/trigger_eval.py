@@ -85,6 +85,11 @@ def loaded(event: dict, name: str) -> bool | None:
     return None
 
 
+# No --allowedTools: in a headless session unapproved tools are simply denied, and the
+# Skill tool needs no approval. (Restricting tools was seen to hide project skills.)
+EVAL_FLAGS = ["--max-turns", "4"]
+
+
 def project_root() -> Path:
     """Folder whose .claude/skills a session started here loads: the git root, else cwd."""
     try:
@@ -135,10 +140,10 @@ class Staged:
             (self.dest / "SKILL.md").write_text(self.backup, encoding="utf-8")
 
 
-def init_skills(root: Path, timeout: int = 40) -> list[str] | None:
+def init_skills(root: Path, timeout: int = 40, extra: list[str] | None = None) -> list[str] | None:
     """Start a headless session, read the init event (sent before any model call, so it
     costs no usage) and stop. Returns the skill names the session loaded."""
-    proc = subprocess.Popen(["claude", "-p", "probe", "--output-format", "stream-json", "--verbose", "--max-turns", "1"],
+    proc = subprocess.Popen(["claude", "-p", "probe", "--output-format", "stream-json", "--verbose", "--max-turns", "1"] + (extra or []),
                             cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     t = threading.Timer(timeout, proc.kill)
     t.start()
@@ -180,7 +185,11 @@ def probe(skill_dir: Path, md_text: str, name: str) -> dict:
             seen = init_skills(root)
             out[label] = None if seen is None else (name in seen)
             if label == "full_copy":
-                out["skills_seen"] = seen
+                for flag_label, extra in (("with_allowed_tools", ["--allowedTools", "Skill", "Read"]),
+                                          ("with_model_sonnet", ["--model", "sonnet"]),
+                                          ("eval_command_now", EVAL_FLAGS)):
+                    seen2 = init_skills(root, extra=extra)
+                    out[flag_label] = None if seen2 is None else (name in seen2)
         finally:
             shutil.rmtree(dest, ignore_errors=True)
     for d in (base, base.parent):
@@ -193,8 +202,7 @@ def probe(skill_dir: Path, md_text: str, name: str) -> dict:
 
 def run_one(root: Path, name: str, prompt: str, model: str | None, timeout: int, trace: str | None = None) -> dict:
     if True:
-        cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
-               "--max-turns", "4", "--allowedTools", "Skill", "Read"]
+        cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose"] + EVAL_FLAGS
         if model:
             cmd += ["--model", model]
         start = time.time()
