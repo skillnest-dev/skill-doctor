@@ -6,7 +6,7 @@ Most skill failures are silent. A file named `skill.md` instead of `SKILL.md`, a
 
 skill-doctor scans every skill you have installed (personal, project and plugin), explains each problem in plain words, fixes what can be fixed and rewrites descriptions so Claude actually picks them up.
 
-**New in 1.1: improve mode.** Point it at a skill you wrote and it benchmarks it against the most similar published skills (via the free [SkillNest API](https://skillnest.dev/api/)), runs the same safety scan SkillNest runs every week, and proposes concrete changes: a sharper trigger description, structure fixes, and anything that would get the skill flagged before you publish it.
+**New in 1.1: improve mode.** Point it at a skill you wrote and it benchmarks it against the most similar published skills (via the free [SkillNest API](https://skillnest.dev/api/)), runs the same safety scan SkillNest runs every week, and proposes concrete changes: a sharper trigger description, structure fixes, and anything that would get the skill flagged before you publish it. Then it **measures** the rewrite: it runs your skill in fresh headless Claude Code sessions against prompts that should and shouldn't load it, and keeps iterating until the new description beats the old one. AI improving AI, with numbers instead of vibes.
 
 ```
 > why isn't my sql-formatter skill triggering?
@@ -68,6 +68,15 @@ python3 skills/skill-doctor/scripts/improve_skill.py ./my-skill --offline   # sa
 ```
 
 It makes plain GET requests to skillnest.dev (one for the index, one per peer) and never sends your files anywhere.
+
+Trigger eval on its own (needs the `claude` CLI, signed in; each prompt is one short headless session):
+
+```bash
+python3 skills/skill-doctor/scripts/trigger_eval.py ./my-skill --evals evals.json
+python3 skills/skill-doctor/scripts/trigger_eval.py ./my-skill --evals evals.json --description "candidate text"
+```
+
+`evals.json` is a list of `{"prompt": "...", "should_trigger": true|false}`. Output: recall, false-trigger rate and per-prompt results.
 
 ## What it checks
 
