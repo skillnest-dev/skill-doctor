@@ -66,12 +66,10 @@ def with_description(md_text: str, desc: str) -> str:
 
 
 def loaded(event: dict, name: str) -> bool | None:
-    """True if this stream event shows the skill being loaded, False if Claude used another
-    tool first, None if the event says nothing yet (plain text, other event types)."""
+    """True if this stream event shows the skill being loaded, None otherwise."""
     if event.get("type") != "assistant":
         return None
     content = (event.get("message") or {}).get("content") or []
-    decided = None
     for block in content:
         if block.get("type") == "tool_use":
             inp = block.get("input") or {}
@@ -82,11 +80,12 @@ def loaded(event: dict, name: str) -> bool | None:
                 return True
             if tool in ("Read", "View") and path.replace("\\", "/").endswith(f"/{name}/SKILL.md"):
                 return True
-            decided = False
-    return decided
+            # Other tools (Glob, Bash, ToolSearch...) don't settle it: Claude often looks
+            # around first and loads the skill afterwards. Only the end of the session does.
+    return None
 
 
-def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | None, timeout: int) -> dict:
+def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | None, timeout: int, trace: str | None = None) -> dict:
     tmp = Path(tempfile.mkdtemp(prefix="skilleval-"))
     try:
         dest = tmp / ".claude" / "skills" / name
@@ -95,7 +94,7 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
         if (dest / "skill.md").exists() and (dest / "skill.md") != (dest / "SKILL.md"):
             (dest / "skill.md").unlink()
         cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
-               "--max-turns", "2", "--allowedTools", "Skill", "Read"]
+               "--max-turns", "4", "--allowedTools", "Skill", "Read"]
         if model:
             cmd += ["--model", model]
         start = time.time()
@@ -106,7 +105,10 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
         watchdog.start()
         result, error = None, None
         try:
+            tr = open(Path(trace) / (re.sub(r"[^a-z0-9]+", "-", prompt.lower())[:50] + ".jsonl"), "a") if trace else None
             for line in proc.stdout:  # type: ignore[union-attr]
+                if tr:
+                    tr.write(line)
                 line = line.strip()
                 if not line.startswith("{"):
                     continue
@@ -134,6 +136,8 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
                     result = d
                     break
         finally:
+            if trace and tr:
+                tr.close()
             watchdog.cancel()
             proc.kill()
             proc.wait(timeout=10)
@@ -158,6 +162,7 @@ def main() -> int:
     ap.add_argument("--runs", type=int, default=1, help="runs per prompt (results vary run to run; 3 gives a steadier rate)")
     ap.add_argument("--workers", type=int, default=2, help="parallel sessions (keep low to stay under usage limits)")
     ap.add_argument("--model")
+    ap.add_argument("--trace", help="folder to save each session's raw event stream (for debugging)")
     ap.add_argument("--timeout", type=int, default=90, help="seconds before a silent session is stopped")
     a = ap.parse_args()
 
@@ -170,12 +175,14 @@ def main() -> int:
     if a.description:
         text = with_description(text, a.description)
     name = skill_name(text, folder)
+    if a.trace:
+        Path(a.trace).mkdir(parents=True, exist_ok=True)
     evals = json.loads(Path(a.evals).read_text(encoding="utf-8"))
     jobs = [(e["prompt"], bool(e["should_trigger"])) for e in evals for _ in range(max(1, a.runs))]
 
     print(f"Testing {name}: {len(jobs)} headless session(s), up to {a.timeout}s each...", file=sys.stderr, flush=True)
     with ThreadPoolExecutor(max_workers=max(1, min(a.workers, 8))) as ex:
-        results = list(ex.map(lambda j: {**run_one(folder, text, name, j[0], a.model, a.timeout), "should_trigger": j[1]}, jobs))
+        results = list(ex.map(lambda j: {**run_one(folder, text, name, j[0], a.model, a.timeout, a.trace), "should_trigger": j[1]}, jobs))
 
     per: dict[str, dict] = {}
     for r in results:
