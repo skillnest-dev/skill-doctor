@@ -71,6 +71,18 @@ Then report, in this order:
 2. **What the strongest peers do differently.** Compare trigger descriptions side by side: which concrete objects, file types and user phrases they name that this skill doesn't, and whether their trigger phrase comes earlier. Compare structure only where it matters: a long SKILL.md body that should move details into `references/`, missing examples, or a script that would replace fragile step-by-step instructions. Name the peer for each point and link its page. Never copy a peer's text; write new wording that fits this skill.
 3. **Proposed changes**, most impact first: a rewritten description (rules in step 4), then body or structure changes, then safety fixes. Show before and after, and apply only what the user approves.
 
+### Prove the new description works (trigger eval loop)
+
+A rewrite is a guess until it is measured. When the `claude` CLI is available, test the old and new description on the same prompts:
+
+1. Write `evals.json` next to the skill (not inside it): 8 prompts that **should** load the skill, phrased the way real users type (casual, with typos, file names, no skill name), and 8 **near misses** that sound related but belong to another tool or to plain Claude. Each item: `{"prompt": "...", "should_trigger": true|false}`. Show the list to the user first; they know their users best.
+2. Baseline: `python3 "${CLAUDE_SKILL_DIR}/scripts/trigger_eval.py" SKILL_FOLDER --evals evals.json`
+3. Candidate: same command with `--description "NEW TEXT"`. The file is not changed.
+4. Compare `recall` (share of should-trigger prompts that loaded the skill) and `false_trigger_rate`. Look at the prompts that failed, adjust the wording for those cases, and test again. Stop after 3 rounds or when recall is at least 0.9 with no false triggers.
+5. Report a small table: description version, recall, false triggers, prompts still failing. Apply the best version only after the user agrees.
+
+Tell the user before starting that each prompt runs one short headless Claude Code session on their account (16 prompts ≈ 16 short turns per round; `--runs 3` triples that but gives steadier numbers). Results vary between runs, so treat differences of one prompt as noise. If `claude` is not installed or not signed in, the script says so; skip this part and say the rewrite is unmeasured.
+
 Peers are a reference, not a target. Stars measure popularity, not quality, and a peer flagged `review` should not be copied on the flagged point. If no peer shares more than generic words, say the skill has no close match and judge it on the rules alone.
 
 After changes, run `check_skills.py` and `improve_skill.py` again and show the new verdict. If the skill is public on GitHub and not yet listed, mention it can be submitted at https://skillnest.dev/submit/.
@@ -79,4 +91,4 @@ After changes, run `check_skills.py` and `improve_skill.py` again and show the n
 
 - Skills are loaded when a session starts. After any fix, the user must restart Claude Code (or start a new session) to see the change.
 - Valid skill locations: `~/.claude/skills/<name>/SKILL.md`, `<project>/.claude/skills/<name>/SKILL.md`, and a plugin's `skills/<name>/SKILL.md`. Anything nested deeper is not discovered.
-- Both scripts are read-only. They never modify files. `improve_skill.py` makes plain GET requests to skillnest.dev only; use `--offline` to skip them.
+- The scripts never modify the skill. `improve_skill.py` makes plain GET requests to skillnest.dev only (`--offline` skips them). `trigger_eval.py` copies the skill into a temporary folder for each test session and deletes it afterwards.
