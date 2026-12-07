@@ -1,7 +1,7 @@
 {
   "name": "skill-doctor",
-  "version": "1.0.3",
-  "description": "Finds out why Claude Code skills don't load or don't trigger, explains it in plain words and fixes it, including rewriting weak descriptions.",
+  "version": "1.1.0",
+  "description": "Finds out why Claude Code skills don't load or don't trigger, explains it in plain words and fixes it, including rewriting weak descriptions, and improves a skill by benchmarking it against similar published skills.",
   "author": { "name": "SkillNest", "url": "https://skillnest.dev" },
   "homepage": "https://skillnest.dev/tools/skill-md-validator/",
   "repository": "https://github.com/skillnest-dev/skill-doctor",

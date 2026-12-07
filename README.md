@@ -6,6 +6,8 @@ Most skill failures are silent. A file named `skill.md` instead of `SKILL.md`, a
 
 skill-doctor scans every skill you have installed (personal, project and plugin), explains each problem in plain words, fixes what can be fixed and rewrites descriptions so Claude actually picks them up.
 
+**New in 1.1: improve mode.** Point it at a skill you wrote and it benchmarks it against the most similar published skills (via the free [SkillNest API](https://skillnest.dev/api/)), runs the same safety scan SkillNest runs every week, and proposes concrete changes: a sharper trigger description, structure fixes, and anything that would get the skill flagged before you publish it.
+
 ```
 > why isn't my sql-formatter skill triggering?
 
@@ -43,6 +45,8 @@ Just ask in plain words:
 - "Audit the skills in this project"
 - "I just wrote a skill, is the SKILL.md OK?"
 - "Rewrite the description of my test-writer skill so it triggers"
+- "Improve my changelog skill: how does it compare with similar ones?"
+- "Is this skill safe to publish?"
 
 skill-doctor runs the checker, reports by skill (errors first), asks before changing anything, and re-runs the check after fixing. It never edits skills installed by plugins; it drafts an issue for the plugin author instead.
 
@@ -55,6 +59,15 @@ python3 skills/skill-doctor/scripts/check_skills.py --json     # for CI
 ```
 
 It exits with code 1 when it finds errors, so you can drop it into CI for a skills repo. Python 3.8+, standard library only.
+
+Improve mode on its own:
+
+```bash
+python3 skills/skill-doctor/scripts/improve_skill.py ./my-skill --peers 5   # JSON: safety scan + similar skills
+python3 skills/skill-doctor/scripts/improve_skill.py ./my-skill --offline   # safety scan only, no network
+```
+
+It makes plain GET requests to skillnest.dev (one for the index, one per peer) and never sends your files anywhere.
 
 ## What it checks
 
@@ -74,6 +87,8 @@ Rules follow the [Agent Skills specification](https://agentskills.io/specificati
 ## Related
 
 - [SKILL.md Validator](https://skillnest.dev/tools/skill-md-validator/): the same checks in your browser, for a single file.
+- [Skill Safety Checker](https://skillnest.dev/tools/skill-safety-checker/): the safety scan for any public GitHub skill, in your browser.
+- [SkillNest API](https://skillnest.dev/api/): free JSON data on every listed skill, including safety scan results.
 - [SkillNest](https://skillnest.dev): a searchable directory of 1,000+ Claude Code skills.
 
 ## License

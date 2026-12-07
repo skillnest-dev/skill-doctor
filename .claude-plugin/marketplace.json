@@ -6,7 +6,7 @@
     {
       "name": "skill-doctor",
       "source": "./",
-      "description": "Finds out why Claude Code skills don't load or don't trigger, and fixes them."
+      "description": "Finds out why Claude Code skills don't load or don't trigger, fixes them, and benchmarks a skill against similar published ones."
     }
   ]
 }

@@ -1,6 +1,6 @@
 ---
 name: skill-doctor
-description: Diagnoses why Claude Code skills don't load or don't trigger, and fixes them. Scans every installed skill (personal, project and plugin) for silent failures such as a misnamed SKILL.md, broken YAML frontmatter, typo'd keys, missing trigger phrases and skills that compete for the same requests, then rewrites weak descriptions. Use when the user says a skill isn't working, isn't loading, isn't triggering or is being ignored, asks to check, lint, audit, validate or debug their skills or a SKILL.md, or has just written or installed a skill.
+description: Diagnoses why Claude Code skills don't load or don't trigger, fixes them, and improves a skill by benchmarking it against similar published skills. Use when the user says a skill isn't working, isn't loading, isn't triggering or is being ignored, asks to check, lint, audit, validate, debug, improve or benchmark their skills or a SKILL.md, wants to know if a skill is safe to publish, or has just written or installed a skill. Scans personal, project and plugin skills for silent failures such as a misnamed SKILL.md, broken YAML frontmatter, typo'd keys, missing trigger phrases and overlapping skills, then rewrites weak descriptions.
 ---
 
 # Skill Doctor
@@ -55,8 +55,28 @@ Show the old and new description side by side with one line on why the new one t
 
 To test a rewrite, suggest the user start a new Claude Code session (skills are read at startup) and send one of the trigger phrases without naming the skill.
 
+## 5. Improve a skill against similar ones
+
+When the user asks to improve, benchmark or upgrade a skill, or wants to publish one, first make sure it passes steps 1–3, then run:
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/improve_skill.py" PATH/TO/SKILL_FOLDER --peers 5
+```
+
+It is read-only. It returns `skill` (description length, where "Use when" starts, body size, sections, references, scripts), `safety` (the same pattern scan [SkillNest](https://skillnest.dev/safety/) runs every week, with file and line for each finding), `skillnest_listing` (if the skill is already listed) and `peers`: the most similar non-high-risk skills from the free [SkillNest API](https://skillnest.dev/api/), each with its stars, trigger description, scan result and page. If `note` says the API was unreachable, continue with the local results.
+
+Then report, in this order:
+
+1. **Safety before publishing.** List each `medium` or `high` finding with file:line and a concrete fix (pin and verify a download instead of piping it into a shell; make a hook opt-in and document it; drop telemetry or make it opt-out). Say which verdict the skill would get: `low`, `review` or `high`. `info` findings are fine; mention them only if the README doesn't explain them.
+2. **What the strongest peers do differently.** Compare trigger descriptions side by side: which concrete objects, file types and user phrases they name that this skill doesn't, and whether their trigger phrase comes earlier. Compare structure only where it matters: a long SKILL.md body that should move details into `references/`, missing examples, or a script that would replace fragile step-by-step instructions. Name the peer for each point and link its page. Never copy a peer's text; write new wording that fits this skill.
+3. **Proposed changes**, most impact first: a rewritten description (rules in step 4), then body or structure changes, then safety fixes. Show before and after, and apply only what the user approves.
+
+Peers are a reference, not a target. Stars measure popularity, not quality, and a peer flagged `review` should not be copied on the flagged point. If no peer shares more than generic words, say the skill has no close match and judge it on the rules alone.
+
+After changes, run `check_skills.py` and `improve_skill.py` again and show the new verdict. If the skill is public on GitHub and not yet listed, mention it can be submitted at https://skillnest.dev/submit/.
+
 ## Notes
 
 - Skills are loaded when a session starts. After any fix, the user must restart Claude Code (or start a new session) to see the change.
 - Valid skill locations: `~/.claude/skills/<name>/SKILL.md`, `<project>/.claude/skills/<name>/SKILL.md`, and a plugin's `skills/<name>/SKILL.md`. Anything nested deeper is not discovered.
-- The checker is read-only. It never modifies files.
+- Both scripts are read-only. They never modify files. `improve_skill.py` makes plain GET requests to skillnest.dev only; use `--offline` to skip them.
