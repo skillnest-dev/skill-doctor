@@ -69,7 +69,7 @@ python3 skills/skill-doctor/scripts/improve_skill.py ./my-skill --offline   # sa
 
 It makes plain GET requests to skillnest.dev (one for the index, one per peer) and never sends your files anywhere.
 
-Trigger eval on its own (needs the `claude` CLI, signed in; each prompt is one short headless session):
+Trigger eval on its own (beta; needs the `claude` CLI, signed in; each prompt is one short headless session):
 
 ```bash
 python3 skills/skill-doctor/scripts/trigger_eval.py ./my-skill --evals evals.json

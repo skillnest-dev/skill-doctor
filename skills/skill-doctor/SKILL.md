@@ -71,7 +71,7 @@ Then report, in this order:
 2. **What the strongest peers do differently.** Compare trigger descriptions side by side: which concrete objects, file types and user phrases they name that this skill doesn't, and whether their trigger phrase comes earlier. Compare structure only where it matters: a long SKILL.md body that should move details into `references/`, missing examples, or a script that would replace fragile step-by-step instructions. Name the peer for each point and link its page. Never copy a peer's text; write new wording that fits this skill.
 3. **Proposed changes**, most impact first: a rewritten description (rules in step 4), then body or structure changes, then safety fixes. Show before and after, and apply only what the user approves.
 
-### Prove the new description works (trigger eval loop)
+### Prove the new description works (trigger eval loop, beta)
 
 A rewrite is a guess until it is measured. When the `claude` CLI is available, test the old and new description on the same prompts:
 
@@ -81,7 +81,7 @@ A rewrite is a guess until it is measured. When the `claude` CLI is available, t
 4. Compare `recall` (share of should-trigger prompts that loaded the skill) and `false_trigger_rate`. Look at the prompts that failed, adjust the wording for those cases, and test again. Stop after 3 rounds or when recall is at least 0.9 with no false triggers.
 5. Report a small table: description version, recall, false triggers, prompts still failing. Apply the best version only after the user agrees.
 
-Tell the user before starting that each prompt runs one short headless Claude Code session on their account (16 prompts ≈ 16 short turns per round; `--runs 3` triples that but gives steadier numbers). Results vary between runs, so treat differences of one prompt as noise. If `claude` is not installed or not signed in, the script says so; skip this part and say the rewrite is unmeasured.
+Tell the user before starting that each prompt runs one short headless Claude Code session on their account (16 prompts ≈ 16 short turns per round; `--runs 3` triples that but gives steadier numbers). Results vary between runs, so treat differences of one prompt as noise. If `claude` is not installed or not signed in, the script says so; skip this part and say the rewrite is unmeasured. If results come back as `rate_limited`, the account hit a usage or rate limit: suggest `--workers 1 --model sonnet` or trying later, and don't count those prompts.
 
 Peers are a reference, not a target. Stars measure popularity, not quality, and a peer flagged `review` should not be copied on the flagged point. If no peer shares more than generic words, say the skill has no close match and judge it on the rules alone.
 
