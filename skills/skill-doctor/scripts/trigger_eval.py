@@ -122,9 +122,12 @@ class Staged:
             md.write_text(self.md_text, encoding="utf-8")
         else:
             shutil.copytree(self.skill_dir, self.dest, ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules"))
+            # Case-sensitive check: on macOS "skill.md" and "SKILL.md" are the same file, so a
+            # plain exists() would make us delete the SKILL.md we just wrote.
+            for f in list(self.dest.iterdir()):
+                if f.name.lower() == "skill.md" and f.name != "SKILL.md":
+                    f.unlink()
             (self.dest / "SKILL.md").write_text(self.md_text, encoding="utf-8")
-            if (self.dest / "skill.md").exists():
-                (self.dest / "skill.md").unlink()
             self.created = True
         return self
 
@@ -207,8 +210,7 @@ def run_one(root: Path, name: str, prompt: str, model: str | None, timeout: int,
             cmd += ["--model", model]
         start = time.time()
         errf = tempfile.TemporaryFile(mode="w+")
-        proc = subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errf, text=True,
-                                env={**os.environ, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+        proc = subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errf, text=True)
         watchdog = threading.Timer(timeout, proc.kill)  # a silent session must not hang the run
         watchdog.start()
         result, error = None, None
