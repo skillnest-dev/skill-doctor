@@ -88,18 +88,25 @@ def loaded(event: dict, name: str) -> bool | None:
 def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | None, timeout: int, trace: str | None = None) -> dict:
     tmp = Path(tempfile.mkdtemp(prefix="skilleval-"))
     try:
-        dest = tmp / ".claude" / "skills" / name
+        # Load the skill as a session-only plugin: project .claude/skills in a fresh,
+        # untrusted temp folder are not picked up by headless sessions.
+        plugin = tmp / "skilleval-plugin"
+        (plugin / ".claude-plugin").mkdir(parents=True)
+        (plugin / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "skilleval", "version": "0.0.0"}), encoding="utf-8")
+        dest = plugin / "skills" / name
         shutil.copytree(skill_dir, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules"))
         (dest / "SKILL.md").write_text(md_text, encoding="utf-8")
         if (dest / "skill.md").exists() and (dest / "skill.md") != (dest / "SKILL.md"):
             (dest / "skill.md").unlink()
-        cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
+        work = tmp / "work"
+        work.mkdir()
+        cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--plugin-dir", str(plugin),
                "--max-turns", "4", "--allowedTools", "Skill", "Read"]
         if model:
             cmd += ["--model", model]
         start = time.time()
         errf = tempfile.TemporaryFile(mode="w+")
-        proc = subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errf, text=True,
+        proc = subprocess.Popen(cmd, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errf, text=True,
                                 env={**os.environ, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
         watchdog = threading.Timer(timeout, proc.kill)  # a silent session must not hang the run
         watchdog.start()
@@ -115,6 +122,12 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
                 try:
                     ev = json.loads(line)
                 except json.JSONDecodeError:
+                    continue
+                if ev.get("type") == "system" and ev.get("subtype") == "init":
+                    names = [str(x).split(":")[-1] for x in (ev.get("skills") or [])]
+                    if ev.get("skills") is not None and name not in names:
+                        error = "skill not visible to Claude in this session"
+                        break
                     continue
                 if ev.get("type") == "system" and ev.get("subtype") == "api_retry":
                     if ev.get("error_status") == 429 or ev.get("error") == "rate_limit":
