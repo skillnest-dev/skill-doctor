@@ -85,31 +85,65 @@ def loaded(event: dict, name: str) -> bool | None:
     return None
 
 
-def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | None, timeout: int, trace: str | None = None) -> dict:
-    # Work inside the current folder: Claude Code only loads project skills in folders the
-    # user trusts, and a subfolder of a trusted folder is trusted too.
-    tmp = Path(tempfile.mkdtemp(prefix=".skilleval-", dir=os.getcwd()))
+def project_root() -> Path:
+    """Folder whose .claude/skills a session started here loads: the git root, else cwd."""
     try:
-        # Load the skill as a session-only plugin: project .claude/skills in a fresh,
-        # untrusted temp folder are not picked up by headless sessions.
-        plugin = tmp / "skilleval-plugin"
-        (plugin / ".claude-plugin").mkdir(parents=True)
-        (plugin / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "skilleval", "version": "0.0.0"}), encoding="utf-8")
-        dest = plugin / "skills" / name
-        shutil.copytree(skill_dir, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules"))
-        (dest / "SKILL.md").write_text(md_text, encoding="utf-8")
-        if (dest / "skill.md").exists() and (dest / "skill.md") != (dest / "SKILL.md"):
-            (dest / "skill.md").unlink()
-        work = tmp / "work"
-        proj = work / ".claude" / "skills" / name
-        shutil.copytree(dest, proj)
-        cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--plugin-dir", str(plugin),
+        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=10)
+        if out.returncode == 0 and out.stdout.strip():
+            return Path(out.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return Path.cwd()
+
+
+class Staged:
+    """Put the skill (with the description under test) where Claude Code loads project
+    skills, and put everything back afterwards."""
+
+    def __init__(self, skill_dir: Path, md_text: str, name: str):
+        self.root = project_root()
+        self.dest = self.root / ".claude" / "skills" / name
+        self.skill_dir, self.md_text = skill_dir, md_text
+        self.backup: str | None = None
+        self.created = False
+
+    def __enter__(self):
+        if self.dest.exists() and self.dest.resolve() != self.skill_dir.resolve():
+            raise SystemExit(f"{self.dest} already exists and is a different skill. Run from another folder "
+                             f"(one you trust in Claude Code) or remove it first.")
+        if self.dest.exists():  # testing a skill that already lives here: swap SKILL.md only
+            md = self.dest / "SKILL.md"
+            self.backup = md.read_text(encoding="utf-8")
+            md.write_text(self.md_text, encoding="utf-8")
+        else:
+            shutil.copytree(self.skill_dir, self.dest, ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules"))
+            (self.dest / "SKILL.md").write_text(self.md_text, encoding="utf-8")
+            if (self.dest / "skill.md").exists():
+                (self.dest / "skill.md").unlink()
+            self.created = True
+        return self
+
+    def __exit__(self, *exc):
+        if self.created:
+            shutil.rmtree(self.dest, ignore_errors=True)
+            for d in (self.dest.parent, self.dest.parent.parent):  # drop empty .claude/skills, .claude we made
+                try:
+                    d.rmdir()
+                except OSError:
+                    break
+        elif self.backup is not None:
+            (self.dest / "SKILL.md").write_text(self.backup, encoding="utf-8")
+
+
+def run_one(root: Path, name: str, prompt: str, model: str | None, timeout: int, trace: str | None = None) -> dict:
+    if True:
+        cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
                "--max-turns", "4", "--allowedTools", "Skill", "Read"]
         if model:
             cmd += ["--model", model]
         start = time.time()
         errf = tempfile.TemporaryFile(mode="w+")
-        proc = subprocess.Popen(cmd, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errf, text=True,
+        proc = subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errf, text=True,
                                 env={**os.environ, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
         watchdog = threading.Timer(timeout, proc.kill)  # a silent session must not hang the run
         watchdog.start()
@@ -166,8 +200,6 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
         mark = "error: " + str(error)[:80] if error else ("loaded" if result else "not loaded")
         print(f"[{secs:>5}s] {mark:<14} {prompt[:70]}", file=sys.stderr, flush=True)
         return {"prompt": prompt, "triggered": result, "error": error, "seconds": secs}
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def main() -> int:
@@ -197,8 +229,8 @@ def main() -> int:
     jobs = [(e["prompt"], bool(e["should_trigger"])) for e in evals for _ in range(max(1, a.runs))]
 
     print(f"Testing {name}: {len(jobs)} headless session(s), up to {a.timeout}s each...", file=sys.stderr, flush=True)
-    with ThreadPoolExecutor(max_workers=max(1, min(a.workers, 8))) as ex:
-        results = list(ex.map(lambda j: {**run_one(folder, text, name, j[0], a.model, a.timeout, a.trace), "should_trigger": j[1]}, jobs))
+    with Staged(folder, text, name) as st, ThreadPoolExecutor(max_workers=max(1, min(a.workers, 8))) as ex:
+        results = list(ex.map(lambda j: {**run_one(st.root, name, j[0], a.model, a.timeout, a.trace), "should_trigger": j[1]}, jobs))
 
     per: dict[str, dict] = {}
     for r in results:
