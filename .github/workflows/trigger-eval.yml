@@ -1,0 +1,49 @@
+name: trigger-eval
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [trigger-eval]
+    paths: ["skills/**", "tests/**", ".github/workflows/trigger-eval.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code && claude --version
+      - name: Check credentials
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "::error::Add an ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN repository secret to run the trigger eval."
+            exit 1
+          fi
+      - name: Raw event sample (to confirm the stream format)
+        run: |
+          d=$(mktemp -d); mkdir -p "$d/.claude/skills"; cp -r skills/skill-doctor "$d/.claude/skills/"
+          cd "$d" && timeout 120 claude -p "my pdf skill never runs, no idea why" --output-format stream-json --verbose --max-turns 2 --allowedTools Skill Read \
+            | cut -c1-400 | head -n 30 || true
+      - name: Trigger eval (current description)
+        run: |
+          python3 skills/skill-doctor/scripts/trigger_eval.py skills/skill-doctor --evals tests/evals-skill-doctor.json --workers 4 | tee result.json
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d = json.load(open("result.json"))
+          s = d["summary"]
+          print(f"## Trigger eval: {s['skill']}\n")
+          print(f"Recall **{s['recall']}**, false triggers **{s['false_trigger_rate']}**, passed {s['passed']}/{s['scored']}, errors {s['errors']}\n")
+          print("| should trigger | rate | pass | prompt |\n|---|---|---|---|")
+          for p in d["prompts"]:
+              print(f"| {p['should_trigger']} | {p['rate']} | {p['pass']} | {p['prompt']} |")
+          PY
