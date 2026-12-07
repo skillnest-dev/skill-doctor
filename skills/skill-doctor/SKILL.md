@@ -76,7 +76,7 @@ Then report, in this order:
 A rewrite is a guess until it is measured. When the `claude` CLI is available, test the old and new description on the same prompts:
 
 1. Write `evals.json` next to the skill (not inside it): 8 prompts that **should** load the skill, phrased the way real users type (casual, with typos, file names, no skill name), and 8 **near misses** that sound related but belong to another tool or to plain Claude. Each item: `{"prompt": "...", "should_trigger": true|false}`. Show the list to the user first; they know their users best.
-2. Baseline: `python3 "${CLAUDE_SKILL_DIR}/scripts/trigger_eval.py" SKILL_FOLDER --evals evals.json`
+2. Baseline (run it from a folder the user has trusted in Claude Code, such as their project; the test copies are made there and removed after): `python3 "${CLAUDE_SKILL_DIR}/scripts/trigger_eval.py" SKILL_FOLDER --evals evals.json`
 3. Candidate: same command with `--description "NEW TEXT"`. The file is not changed.
 4. Compare `recall` (share of should-trigger prompts that loaded the skill) and `false_trigger_rate`. Look at the prompts that failed, adjust the wording for those cases, and test again. Stop after 3 rounds or when recall is at least 0.9 with no false triggers.
 5. Report a small table: description version, recall, false triggers, prompts still failing. Apply the best version only after the user agrees.

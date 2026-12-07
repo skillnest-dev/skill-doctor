@@ -86,7 +86,9 @@ def loaded(event: dict, name: str) -> bool | None:
 
 
 def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | None, timeout: int, trace: str | None = None) -> dict:
-    tmp = Path(tempfile.mkdtemp(prefix="skilleval-"))
+    # Work inside the current folder: Claude Code only loads project skills in folders the
+    # user trusts, and a subfolder of a trusted folder is trusted too.
+    tmp = Path(tempfile.mkdtemp(prefix=".skilleval-", dir=os.getcwd()))
     try:
         # Load the skill as a session-only plugin: project .claude/skills in a fresh,
         # untrusted temp folder are not picked up by headless sessions.
@@ -99,7 +101,8 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
         if (dest / "skill.md").exists() and (dest / "skill.md") != (dest / "SKILL.md"):
             (dest / "skill.md").unlink()
         work = tmp / "work"
-        work.mkdir()
+        proj = work / ".claude" / "skills" / name
+        shutil.copytree(dest, proj)
         cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--plugin-dir", str(plugin),
                "--max-turns", "4", "--allowedTools", "Skill", "Read"]
         if model:
