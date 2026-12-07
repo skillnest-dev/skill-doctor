@@ -114,6 +114,15 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
                     ev = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                if ev.get("type") == "system" and ev.get("subtype") == "api_retry":
+                    if ev.get("error_status") == 429 or ev.get("error") == "rate_limit":
+                        if int(ev.get("attempt") or 0) >= 2:
+                            error = "rate_limited"
+                            break
+                    elif int(ev.get("attempt") or 0) >= 4:
+                        error = f"api_error {ev.get('error_status') or ev.get('error')}"
+                        break
+                    continue
                 if ev.get("type") == "result":
                     if ev.get("is_error") or ev.get("subtype") not in (None, "success", "error_max_turns"):
                         error = str(ev.get("result") or ev.get("subtype") or "error")[:200]
@@ -147,7 +156,7 @@ def main() -> int:
     ap.add_argument("--evals", required=True, help='JSON list of {"prompt": str, "should_trigger": bool}')
     ap.add_argument("--description", help="test this description instead of the one in SKILL.md (file is not changed)")
     ap.add_argument("--runs", type=int, default=1, help="runs per prompt (results vary run to run; 3 gives a steadier rate)")
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=int, default=2, help="parallel sessions (keep low to stay under usage limits)")
     ap.add_argument("--model")
     ap.add_argument("--timeout", type=int, default=90, help="seconds before a silent session is stopped")
     a = ap.parse_args()
@@ -191,6 +200,9 @@ def main() -> int:
         "passed": sum(1 for p in rows if p["pass"]), "scored": sum(1 for p in rows if p["pass"] is not None),
         "errors": sum(p["errors"] for p in rows),
     }
+    if any(p.get("last_error") == "rate_limited" for p in rows):
+        summary["note"] = ("Claude returned 429 (usage or rate limit) for some sessions. Those prompts are not scored. "
+                           "Wait until the limit resets, then rerun with --workers 1.")
     print(json.dumps({"summary": summary, "prompts": rows}, ensure_ascii=False, indent=1))
     return 0
 
