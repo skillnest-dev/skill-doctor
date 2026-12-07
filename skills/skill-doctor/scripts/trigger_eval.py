@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -98,14 +99,14 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
         if model:
             cmd += ["--model", model]
         start = time.time()
-        proc = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        errf = tempfile.TemporaryFile(mode="w+")
+        proc = subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errf, text=True,
                                 env={**os.environ, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+        watchdog = threading.Timer(timeout, proc.kill)  # a silent session must not hang the run
+        watchdog.start()
         result, error = None, None
         try:
             for line in proc.stdout:  # type: ignore[union-attr]
-                if time.time() - start > timeout:
-                    error = "timeout"
-                    break
                 line = line.strip()
                 if not line.startswith("{"):
                     continue
@@ -124,12 +125,18 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
                     result = d
                     break
         finally:
+            watchdog.cancel()
             proc.kill()
             proc.wait(timeout=10)
         if result is None and error is None:
-            err = (proc.stderr.read() if proc.stderr else "")[-300:].strip()  # type: ignore[union-attr]
-            error = err or "no decision seen"
-        return {"prompt": prompt, "triggered": result, "error": error, "seconds": round(time.time() - start, 1)}
+            errf.seek(0)
+            err = errf.read()[-300:].strip()
+            error = "timeout" if time.time() - start >= timeout - 1 else (err or "no decision seen")
+        errf.close()
+        secs = round(time.time() - start, 1)
+        mark = "error: " + str(error)[:80] if error else ("loaded" if result else "not loaded")
+        print(f"[{secs:>5}s] {mark:<14} {prompt[:70]}", file=sys.stderr, flush=True)
+        return {"prompt": prompt, "triggered": result, "error": error, "seconds": secs}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -142,7 +149,7 @@ def main() -> int:
     ap.add_argument("--runs", type=int, default=1, help="runs per prompt (results vary run to run; 3 gives a steadier rate)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--model")
-    ap.add_argument("--timeout", type=int, default=120)
+    ap.add_argument("--timeout", type=int, default=90, help="seconds before a silent session is stopped")
     a = ap.parse_args()
 
     if not shutil.which("claude"):
@@ -157,6 +164,7 @@ def main() -> int:
     evals = json.loads(Path(a.evals).read_text(encoding="utf-8"))
     jobs = [(e["prompt"], bool(e["should_trigger"])) for e in evals for _ in range(max(1, a.runs))]
 
+    print(f"Testing {name}: {len(jobs)} headless session(s), up to {a.timeout}s each...", file=sys.stderr, flush=True)
     with ThreadPoolExecutor(max_workers=max(1, min(a.workers, 8))) as ex:
         results = list(ex.map(lambda j: {**run_one(folder, text, name, j[0], a.model, a.timeout), "should_trigger": j[1]}, jobs))
 
