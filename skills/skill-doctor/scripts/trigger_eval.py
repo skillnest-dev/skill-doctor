@@ -126,7 +126,7 @@ def run_one(skill_dir: Path, md_text: str, name: str, prompt: str, model: str | 
                         break
                     continue
                 if ev.get("type") == "result":
-                    if ev.get("is_error") or ev.get("subtype") not in (None, "success", "error_max_turns"):
+                    if ev.get("subtype") not in (None, "success", "error_max_turns") or (ev.get("is_error") and ev.get("subtype") != "error_max_turns"):
                         error = str(ev.get("result") or ev.get("subtype") or "error")[:200]
                     else:
                         result = False  # the session ended without loading the skill
