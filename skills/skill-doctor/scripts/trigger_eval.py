@@ -135,6 +135,62 @@ class Staged:
             (self.dest / "SKILL.md").write_text(self.backup, encoding="utf-8")
 
 
+def init_skills(root: Path, timeout: int = 40) -> list[str] | None:
+    """Start a headless session, read the init event (sent before any model call, so it
+    costs no usage) and stop. Returns the skill names the session loaded."""
+    proc = subprocess.Popen(["claude", "-p", "probe", "--output-format", "stream-json", "--verbose", "--max-turns", "1"],
+                            cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    t = threading.Timer(timeout, proc.kill)
+    t.start()
+    try:
+        for line in proc.stdout:  # type: ignore[union-attr]
+            if line.startswith("{"):
+                try:
+                    ev = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if ev.get("type") == "system" and ev.get("subtype") == "init":
+                    return [str(x).split(":")[-1] for x in ev.get("skills") or []]
+        return None
+    finally:
+        t.cancel()
+        proc.kill()
+        proc.wait(timeout=10)
+
+
+def probe(skill_dir: Path, md_text: str, name: str) -> dict:
+    """Find out where (and in what form) this Claude Code install picks up the skill."""
+    root = project_root()
+    base = root / ".claude" / "skills"
+    out: dict = {"project_root": str(root)}
+    fm_short = re.sub(r"^description:.*?(?=^\w[\w-]*:|\Z)", "description: Probe skill. Use when the user says zzprobe.\n",
+                      md_text.split("\n---", 1)[0], flags=re.S | re.M) + "\n---" + md_text.split("\n---", 1)[1] if "\n---" in md_text else md_text
+    trials = [("full_copy", True, md_text), ("skill_md_only", False, md_text), ("short_description", False, fm_short)]
+    for label, full, text in trials:
+        dest = base / name
+        if dest.exists():
+            out[label] = "skipped: folder already exists"
+            continue
+        try:
+            if full:
+                shutil.copytree(skill_dir, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules"))
+            else:
+                dest.mkdir(parents=True)
+            (dest / "SKILL.md").write_text(text, encoding="utf-8")
+            seen = init_skills(root)
+            out[label] = None if seen is None else (name in seen)
+            if label == "full_copy":
+                out["skills_seen"] = seen
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+    for d in (base, base.parent):
+        try:
+            d.rmdir()
+        except OSError:
+            break
+    return out
+
+
 def run_one(root: Path, name: str, prompt: str, model: str | None, timeout: int, trace: str | None = None) -> dict:
     if True:
         cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
@@ -210,6 +266,7 @@ def main() -> int:
     ap.add_argument("--runs", type=int, default=1, help="runs per prompt (results vary run to run; 3 gives a steadier rate)")
     ap.add_argument("--workers", type=int, default=2, help="parallel sessions (keep low to stay under usage limits)")
     ap.add_argument("--model")
+    ap.add_argument("--probe", action="store_true", help="only check where Claude Code loads the skill from (uses no model calls)")
     ap.add_argument("--trace", help="folder to save each session's raw event stream (for debugging)")
     ap.add_argument("--timeout", type=int, default=90, help="seconds before a silent session is stopped")
     a = ap.parse_args()
@@ -223,6 +280,9 @@ def main() -> int:
     if a.description:
         text = with_description(text, a.description)
     name = skill_name(text, folder)
+    if a.probe:
+        print(json.dumps(probe(folder, text, name), ensure_ascii=False, indent=1))
+        return 0
     if a.trace:
         Path(a.trace).mkdir(parents=True, exist_ok=True)
     evals = json.loads(Path(a.evals).read_text(encoding="utf-8"))
